@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="台灣環島認證獨立創作者收稿與申請說明">
+  <meta name="theme-color" content="#faf9f6">
+  <title>獨立創作者收稿｜台灣環島認證</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="creator.css">
+</head>
+<body data-page="creator">
+  <header class="site-header">
+    <nav class="nav" aria-label="主要導覽">
+      <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">✧</span><span>台灣環島認證<small>INDEPENDENT CREATOR</small></span></a>
+      <div class="nav-links"><a href="index.html">回到首頁</a><a href="stories.html">故事</a><a href="#brief">投稿說明</a></div>
+    </nav>
+  </header>
+  <main>
+    <section class="hero"><div class="container"><div class="eyebrow">CREATOR SUBMISSION · 獨立創作者</div><h1>把一段環島，<br>交給真實的作品。</h1><p>這是創作者申請與收稿入口。作品會先私有保存；審核通過也不代表自動公開，仍依你選擇的出版範圍及後續確認處理。</p></div></section>
+    <div class="container layout creator-layout">
+      <section>
+        <div id="backend-blocker" class="status warn" role="status"><strong>目前僅供表單預覽，尚未開放收件。</strong> 線上資料庫尚未部署創作者欄位與收件 RPC；測試帳號限制也尚未落實在資料庫權限層。完成後端安全部署與驗證前，請勿在此輸入或上傳真實資料。</div>
+        <div class="panel auth-card"><h2>創作者測試登入</h2><div id="auth-status" class="status" role="status">正在檢查登入狀態…</div><button id="login-button" class="button primary" type="button">使用 Google 登入</button><button id="logout-button" class="button secondary" type="button" hidden>登出</button><p class="hint">Google OAuth 目前仍在測試模式，僅核准的測試帳號可登入。此為測試流程，不代表正式招募已開放。</p></div>
+        <div id="brief" class="panel"><h2>收稿前先確認</h2><div class="notice-grid"><div><b>私有保存</b><span>作品原檔留在私有 evidence 儲存區；未經授權不公開。</span></div><div><b>人工審核</b><span>檔案檢查只看副檔名、瀏覽器 MIME 與大小，不驗證影片 codec 或畫面品質。</span></div><div><b>容量限制</b><span>影片單檔上限 25 MiB；照片 3–5 張、每張上限 10 MiB。HEIC 與 200 MB 影片不支援。專案共用儲存額度目前為 50 MiB，實際剩餘空間可能更少。</span></div></div></div>
+        <div id="form-guard" class="panel status warn" role="status">表單目前鎖定。後端資料表、RPC 與資料庫層測試帳號權限完成安全驗證後，才會開放送件。</div>
+        <div id="creator-form-panel" class="panel creator-form-panel" hidden>
+          <h2>創作者申請表單預覽</h2>
+          <p class="hint">這是欄位預覽；目前表單控制項與送出功能均停用，尚不會建立投稿或上傳檔案。</p>
+          <div id="submit-status" class="status" hidden role="status"></div>
+          <form id="creator-form" novalidate>
+            <fieldset disabled>
+              <legend>基本資料</legend>
+              <div class="form-grid">
+                <div class="field"><label for="title">作品／企劃標題 *</label><input id="title" name="title" required maxlength="120"></div>
+                <div class="field"><label for="display_name">創作者暱稱 *</label><input id="display_name" name="display_name" required maxlength="80"></div>
+                <div class="field"><label for="contact_email">聯絡 Email *</label><input id="contact_email" name="contact_email" type="email" required maxlength="254"></div>
+                <div class="field"><label for="travel_mode">移動方式 *</label><select id="travel_mode" name="travel_mode" required><option value="">請選擇</option><option>步行</option><option>單車</option><option>機車</option><option>汽車</option><option>大眾運輸</option><option>混合移動</option></select></div>
+                <div class="field"><label for="portfolio_url">作品集 URL（選填）</label><input id="portfolio_url" name="portfolio_url" type="url" maxlength="500" placeholder="https://"></div>
+                <div class="field"><label for="social_links">社群連結（選填）</label><textarea id="social_links" name="social_links" maxlength="1000" placeholder="每行一個 HTTPS URL"></textarea></div>
+              </div>
+            </fieldset>
+            <fieldset disabled>
+              <legend>路線與期間</legend>
+              <p class="field-note">選擇 1–3 個偏好路線；可選官方主題或提出自訂路線。</p>
+              <div class="theme-grid">
+                <label class="check"><input name="routes" type="checkbox" value="landscape"><span>景觀</span></label>
+                <label class="check"><input name="routes" type="checkbox" value="ecology"><span>生態</span></label>
+                <label class="check"><input name="routes" type="checkbox" value="technology"><span>科技</span></label>
+                <label class="check"><input name="routes" type="checkbox" value="food"><span>美食</span></label>
+                <label class="check"><input name="routes" type="checkbox" value="indigenous"><span>原民</span></label>
+                <label class="check"><input name="routes" type="checkbox" value="taichi"><span>太極</span></label>
+              </div>
+              <div class="form-grid">
+                <div class="field"><label for="schedule_start">出發日期 *</label><input id="schedule_start" name="schedule_start" type="date" required></div>
+                <div class="field"><label for="schedule_end">結束日期 *</label><input id="schedule_end" name="schedule_end" type="date" required></div>
+                <div class="field"><label for="route_type">路線類型 *</label><select id="route_type" name="route_type" required><option value="official">官方主題路線</option><option value="custom">自訂路線</option></select></div>
+                <div class="field" id="custom-route-field" hidden><label for="custom_route">自訂路線說明 *</label><input id="custom_route" name="custom_route" maxlength="500"></div>
+              </div>
+            </fieldset>
+            <fieldset disabled>
+              <legend>裝備與創作動機</legend>
+              <label class="check"><input id="sponsor_requested" name="sponsor_requested" type="checkbox"><span>我想申請贊助裝備，了解是否媒合由管理員依名額與企劃審核。</span></label>
+              <p class="field-note">夢想、最想做的事、選路理由三欄合計需 300–600 個 Unicode 字元；另請說明故事主題與分享計畫。<strong id="motivation-count">0 / 300–600</strong></p>
+              <div class="field"><label for="dream">我的環島夢想 *</label><textarea id="dream" name="dream" required maxlength="5000"></textarea></div>
+              <div class="field"><label for="most_want">這趟最想完成的一件事 *</label><textarea id="most_want" name="most_want" required maxlength="5000"></textarea></div>
+              <div class="field"><label for="route_reason">路線興趣與選擇理由 *</label><textarea id="route_reason" name="route_reason" required maxlength="5000"></textarea></div>
+              <div class="field"><label for="story_plan">故事主題／作品規劃 *</label><textarea id="story_plan" name="story_plan" required maxlength="10000"></textarea></div>
+              <div class="field"><label for="sharing_plan">作品分享計畫 *</label><textarea id="sharing_plan" name="sharing_plan" required maxlength="10000"></textarea></div>
+            </fieldset>
+            <fieldset disabled>
+              <legend>出版與權利確認</legend>
+              <div class="field"><label for="publication_scope">出版範圍 *</label><select id="publication_scope" name="publication_scope" required><option value="private">僅供審核，未經另行同意不出版</option><option value="approved">審核通過後，依平台編輯確認範圍出版</option></select></div>
+              <label class="check"><input name="consent_originality" type="checkbox" required><span>我確認作品為原創，或已取得必要授權。</span></label>
+              <label class="check"><input name="consent_rights" type="checkbox" required><span>我確認影像、音樂、字體等素材有合法使用權。</span></label>
+              <label class="check"><input name="consent_safety" type="checkbox" required><span>我會以安全方式拍攝與旅行，不鼓勵危險行為。</span></label>
+              <label class="check"><input name="consent_privacy" type="checkbox" required><span>我會尊重他人隱私，取得入鏡／受訪同意；不提供證件或住址。</span></label>
+            </fieldset>
+            <fieldset disabled>
+              <legend>作品檔案預覽</legend>
+              <p class="field-note">預計支援 1 支 MP4/MOV 影片（最多 25 MiB）及 3–5 張 JPEG/PNG 照片（每張最多 10 MiB）；HEIC、200 MB 影片不支援。整個 Supabase 專案共用 50 MiB 儲存額度，額度不足時上傳會失敗。每份作品都需填寫說明與拍攝地點。這些目前均為規格預覽，尚未收件。</p>
+              <div class="field"><label for="video">影片（1 個） *</label><input id="video" name="video" type="file" accept="video/mp4,video/quicktime,.mp4,.mov" required><span id="video-name" class="hint">尚未選擇檔案</span></div>
+              <div class="form-grid">
+                <div class="field"><label for="video_caption">影片說明 *</label><input id="video_caption" name="video_caption" maxlength="300" required></div>
+                <div class="field"><label for="video_location">拍攝地點 *</label><input id="video_location" name="video_location" maxlength="180" required></div>
+              </div>
+              <div class="field"><label for="photos">照片（3–5 張） *</label><input id="photos" name="photos" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" multiple required><span id="photo-count" class="hint">尚未選擇檔案</span></div>
+              <div id="photo-meta" class="photo-meta"></div>
+            </fieldset>
+            <button class="button primary submit-wide" type="submit" disabled>收件功能尚未開放</button>
+          </form>
+        </div>
+      </section>
+      <aside><div class="panel sticky-panel"><h2>後續啟用條件</h2><ol class="steps"><li>部署創作者資料欄位與驗證 RPC</li><li>在資料庫 RLS／RPC 實作測試帳號 allowlist</li><li>修正並驗證文字長度契約及管理員審核流程</li><li>確認私有儲存、檔案額度與復原流程</li></ol><div class="status warn">目前只供介面預覽；不建立資料、不上傳檔案、不公開投稿。</div><p class="hint">正式開放前需另行完成後端變更及安全驗證；目前不收集身分證或住址。</p></div></aside>
+    </div>
+  </main>
+  <footer class="footer">台灣環島認證・獨立創作者收稿｜目前為表單預覽，尚未開放送件</footer>
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="creator.js"></script>
+</body>
+</html>
