@@ -193,14 +193,14 @@
     const { video, photos, all } = selectedFiles();
     renderPhotoFields(photos);
     $('photo-count').textContent = photos.length ? `已選擇 ${photos.length} 張照片；每張都要補上說明和拍攝地點。` : '尚未選擇照片';
-    const summary = all.length ? `已選 ${all.length} 個檔案，合計 ${sizeMiB(all.reduce((sum, file) => sum + file.size, 0))}。檔案只留在此頁面記憶體中。` : '';
+    const summary = all.length ? `已選 ${all.length} 個檔案，合計 ${sizeMiB(all.reduce((sum, file) => sum + file.size, 0))}。` : '';
     if (!video && !photos.length) {
-      setStatus('file-status', '選擇檔案後會在此顯示本機檢查結果。', '');
+      setStatus('file-status', '選擇檔案後會在此顯示檢查結果。', '');
       return;
     }
     const result = await validateFileSet();
     if (result.errors.length) setStatus('file-status', `${summary} ${result.errors.join(' ')}`, 'warn');
-    else setStatus('file-status', `${summary} 格式、數量與大小初步符合設定。這不是上傳或收件完成通知。`, 'success');
+    else setStatus('file-status', `${summary} 副檔名、MIME（若瀏覽器提供）、數量與大小初步符合；不驗證影片 codec，也不會上傳。`, 'success');
   }
 
   function addReviewSection(parent, title, rows) {
@@ -312,7 +312,7 @@
       setStatus('file-status', result.errors.join(' '), 'warn');
       return false;
     }
-    setStatus('file-status', `檔案格式與大小符合本機檢查（${sizeMiB(result.selectedBytes)}）。尚未上傳或送出。`, 'success');
+    setStatus('file-status', `副檔名、MIME（若瀏覽器提供）、數量與大小初步符合檢查（${sizeMiB(result.selectedBytes)}）；不驗證影片 codec，也不會上傳。`, 'success');
     return true;
   }
 
@@ -350,10 +350,10 @@
     try {
       localStorage.setItem(draftKey, JSON.stringify(collectDraft()));
       const time = new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
-      $('draft-status').textContent = `草稿已存在此瀏覽器 · ${time}`;
+      $('draft-status').textContent = `本機草稿已保存 · ${time}`;
       return true;
     } catch (_) {
-      $('draft-status').textContent = '此瀏覽器無法保存本機草稿';
+      $('draft-status').textContent = '暫時無法保存草稿';
       return false;
     }
   }
@@ -378,24 +378,24 @@
           element.value = draft.values[element.name];
         }
       });
-      $('draft-status').textContent = `已從此瀏覽器還原草稿 · ${new Date(draft.savedAt).toLocaleString('zh-TW')}`;
+      $('draft-status').textContent = `已還原本機草稿 · ${new Date(draft.savedAt).toLocaleString('zh-TW')}`;
     } catch (_) {
-      $('draft-status').textContent = '讀取本機草稿失敗；仍可繼續填寫';
+      $('draft-status').textContent = '無法讀取先前草稿；仍可繼續填寫';
     }
   }
 
   function clearDraft() {
-    if (!window.confirm('清除這台裝置上的文字草稿並重設表單？此動作不會影響任何伺服器資料。')) return;
+    if (!window.confirm('清除已保存的文字草稿並重設表單？')) return;
     window.clearTimeout(draftTimer);
     try { localStorage.removeItem(draftKey); } catch (_) { /* local draft may be unavailable */ }
     form.reset();
     $('photo-meta').replaceChildren();
     $('photo-count').textContent = '尚未選擇照片';
-    setStatus('file-status', '選擇檔案後會在此顯示本機檢查結果。', '');
+    setStatus('file-status', '選擇檔案後會在此顯示檢查結果。', '');
     setStatus('route-status', '', '');
     setStatus('motivation-status', '', '');
     setStatus('final-status', '', '');
-    $('draft-status').textContent = '草稿已清除；資料沒有送到伺服器';
+    $('draft-status').textContent = '草稿已清除';
     updateRouteType();
     updateMotivationCount();
     showStep(0);
@@ -436,7 +436,7 @@
   });
   $('save-draft').addEventListener('click', () => {
     const saved = saveDraft();
-    setStatus('final-status', saved ? '文字與選項已儲存在這台裝置的瀏覽器；沒有上傳或傳送。所選檔案與照片說明不會保存。' : '瀏覽器未能保存草稿；請複製文字到自己的安全位置。資料沒有傳送。', saved ? 'success' : 'warn');
+    setStatus('final-status', saved ? '文字與選項已保存；選取的檔案與照片說明需下次重新準備。' : '無法保存草稿；請先複製重要文字。', saved ? 'success' : 'warn');
   });
   $('clear-draft').addEventListener('click', clearDraft);
   $('refresh-review').addEventListener('click', renderReview);
@@ -451,7 +451,7 @@
     }
     showStep(3, false);
     renderReview();
-    setStatus('final-status', '本機檢查通過。這份預覽仍只在你的瀏覽器中，沒有建立申請、上傳檔案、寄送 Email 或傳送任何資料；正式收件功能尚未接通。', 'success');
+    setStatus('final-status', '欄位與檔案的副檔名、MIME（若瀏覽器提供）、數量與大小初步檢查完成；未驗證影片 codec。目前尚未正式開放投稿，資料只供本機預覽，不會送出申請或上傳檔案。', 'success');
     saveDraft();
   });
 
