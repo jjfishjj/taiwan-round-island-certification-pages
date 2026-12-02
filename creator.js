@@ -1,148 +1,462 @@
 (() => {
   'use strict';
-  const cfg = window.SUPABASE_CONFIG || {};
-  const validConfig = Boolean(cfg.url && cfg.anonKey && /^https:\/\//.test(String(cfg.url)) && !/YOUR_PROJECT|YOUR_PUBLIC|YOUR_ANON|YOUR_KEY/.test(String(cfg.url) + String(cfg.anonKey)));
-  const client = validConfig && window.supabase ? window.supabase.createClient(cfg.url, cfg.anonKey) : null;
-  const $ = (id) => document.getElementById(id);
-  const form = $('creator-form');
-  const MAX_VIDEO = 25 * 1024 * 1024;
-  const MAX_PHOTO = 10 * 1024 * 1024;
-  const MAX_PROJECT = 50 * 1024 * 1024;
-  const ALLOWED_EMAIL = 'guocheju@gmail.com';
-  const textFields = ['dream', 'most_want', 'route_reason', 'story_plan', 'sharing_plan'];
-  const countedTextFields = ['dream', 'most_want', 'route_reason'];
-  const officialThemes = ['landscape', 'ecology', 'technology', 'food', 'indigenous', 'taichi'];
+
+  const form = document.getElementById('creator-form');
+  if (!form) return;
+
+  const steps = Array.from(document.querySelectorAll('.wizard-step'));
+  const titles = ['01 / 04　旅人與路線', '02 / 04　旅程與故事', '03 / 04　作品檔案', '04 / 04　授權與預覽'];
+  const routeNames = {
+    landscape: '山海景觀', ecology: '生態與自然', technology: '科技與產業',
+    food: '美食與地方生活', indigenous: '原住民族文化', taichi: '身心、武術與療癒'
+  };
+  const travelNames = { walk: '步行', bicycle: '自行車／電輔車', scooter: '機車', car: '汽車', transit: '大眾運輸／鐵道', mixed: '混合移動' };
+  const maxVideoBytes = 25 * 1024 * 1024;
+  const maxPhotoBytes = 10 * 1024 * 1024;
+  const draftKey = 'taiwan-round-island-creator-local-draft-v1';
   const heifBrands = new Set(['heic', 'heix', 'hevc', 'hevx', 'heis', 'hevm', 'hevs', 'heif', 'mif1', 'msf1']);
-  let session = null;
-  let terminalSubmission = false;
+  let activeStep = 0;
+  let draftTimer = 0;
 
-  const setStatus = (id, message, type = '') => { const el = $(id); if (!el) return; el.textContent = message; el.className = `status ${type}`; el.hidden = !message; };
-  const currentUrl = () => { const u = new URL(window.location.href); u.hash = ''; return u.href; };
-  const sizeMiB = (n) => `${(n / 1024 / 1024).toFixed(1)} MiB`;
-  const codepoints = (value) => Array.from(value || '').length;
-  const extension = (name) => (String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [, ''])[1];
-  const safeName = (name) => { const id = globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`; return `${id}-${String(name || 'evidence').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120)}`; };
-  const disableForm = (disabled) => form?.querySelectorAll('input,textarea,select,button').forEach((el) => { el.disabled = disabled; });
+  const $ = (id) => document.getElementById(id);
   const value = (id) => ($(id)?.value || '').trim();
+  const sizeMiB = (bytes) => `${(bytes / 1024 / 1024).toFixed(2)} MiB`;
+  const codepoints = (text) => Array.from(text || '').length;
+  const videoInput = $('video');
+  const photoInput = $('photos');
 
-  if ($('config-status')) setStatus('config-status', validConfig ? 'Supabase 公開設定已載入；投稿權限由 Google 登入、資料庫 allowlist 與 RLS 共同控制。' : '尚未設定公開 Supabase URL / anon key；此頁已停用登入與投稿。', validConfig ? 'success' : 'warn');
-  if (!client) { if ($('login-button')) $('login-button').disabled = true; return; }
+  function setStatus(id, message, kind = '') {
+    const element = $(id);
+    if (!element) return;
+    element.textContent = message;
+    element.className = `status ${kind}`.trim();
+    element.hidden = !message;
+  }
 
-  const login = async () => {
-    setStatus('auth-status', '正在前往 Google 登入…');
-    try {
-      const result = await client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: currentUrl() } });
-      if (result.error) setStatus('auth-status', '登入服務目前無法使用，請稍後再試。', 'error');
-    } catch (_) { setStatus('auth-status', '登入服務目前無法使用，請稍後再試。', 'error'); }
-  };
-  const logout = async () => { try { const result = await client.auth.signOut(); if (result.error) setStatus('auth-status', '登出失敗，請稍後再試。', 'error'); } catch (_) { setStatus('auth-status', '登出失敗，請稍後再試。', 'error'); } };
-  const refreshQuota = async () => {
-    if (!session?.user || String(session.user.email || '').toLowerCase() !== ALLOWED_EMAIL) return null;
-    const { data, error } = await client.rpc('creator_storage_quota');
-    if (error || !data) { setStatus('quota-status', '目前無法確認全專案儲存配額；提交前會再次檢查，請稍後重試。', 'warn'); return null; }
-    const quota = Array.isArray(data) ? data[0] : data;
-    const used = Number(quota?.used_bytes); const limit = Number(quota?.limit_bytes); const remaining = Number(quota?.remaining_bytes);
-    if (![used, limit, remaining].every(Number.isFinite)) { setStatus('quota-status', '目前無法確認全專案儲存配額，請稍後重試。', 'warn'); return null; }
-    setStatus('quota-status', `全專案儲存：已用 ${sizeMiB(used)} / ${sizeMiB(limit)}；本次剩餘 ${sizeMiB(remaining)}。`, 'success');
-    return { used, limit, remaining };
-  };
-  const updateAuth = (next) => {
-    session = next;
-    const user = session?.user;
-    const allowed = Boolean(user && String(user.email || '').toLowerCase() === ALLOWED_EMAIL);
-    if ($('login-button')) $('login-button').hidden = Boolean(user);
-    if ($('logout-button')) $('logout-button').hidden = !user;
-    if (!user) { $('form-guard').hidden = false; $('creator-form-panel').hidden = true; setStatus('auth-status', '尚未登入；請使用 Google 登入後投稿。', 'warn'); setStatus('quota-status', '登入後將檢查全專案剩餘儲存配額。'); return; }
-    if (!allowed) { $('form-guard').hidden = false; $('creator-form-panel').hidden = true; setStatus('auth-status', '此收稿測試模式僅開放指定測試帳號。請登出後使用 guocheju@gmail.com。', 'error'); setStatus('quota-status', ''); return; }
-    $('form-guard').hidden = true; $('creator-form-panel').hidden = false; setStatus('auth-status', '已登入，可開始填寫創作者申請。', 'success'); disableForm(false); void refreshQuota();
-  };
+  function selectedRoutes() {
+    return Array.from(form.querySelectorAll('input[name="routes"]:checked')).map((input) => input.value);
+  }
 
-  const updateMotivationCount = () => { const total = countedTextFields.reduce((sum, id) => sum + codepoints($(id)?.value), 0); const el = $('motivation-count'); if (el) { el.textContent = `${total} / 300–600`; el.className = total >= 300 && total <= 600 ? 'count-ok' : 'count-bad'; } return total; };
-  textFields.forEach((id) => $(id)?.addEventListener('input', updateMotivationCount));
-  $('route_type')?.addEventListener('change', () => { const custom = $('route_type').value === 'custom'; $('custom-route-field').hidden = !custom; $('custom_route').required = custom; if (!custom) $('custom_route').value = ''; });
-  $('video')?.addEventListener('change', () => { $('video-name').textContent = $('video').files[0]?.name || '尚未選擇檔案'; });
-  $('photos')?.addEventListener('change', () => {
-    const files = Array.from($('photos').files || []); $('photo-count').textContent = files.length ? `已選擇 ${files.length} 張；每張都要填寫說明與地點` : '尚未選擇檔案';
-    $('photo-meta').replaceChildren(...files.map((file, index) => {
-      const row = document.createElement('div'); row.className = 'photo-row';
-      const label = document.createElement('span'); label.className = 'photo-label'; label.textContent = `${index + 1}. ${file.name}`;
-      const caption = document.createElement('input'); caption.id = `caption_${index}`; caption.name = `caption_${index}`; caption.maxLength = 300; caption.required = true; caption.placeholder = '照片說明';
-      const location = document.createElement('input'); location.id = `location_${index}`; location.name = `location_${index}`; location.maxLength = 180; location.required = true; location.placeholder = '拍攝地點';
-      row.append(label, caption, location); return row;
-    }));
-  });
+  function updateMotivationCount() {
+    const total = ['dream', 'most_want', 'route_reason'].reduce((sum, id) => sum + codepoints($(id)?.value), 0);
+    const counter = $('motivation-count');
+    if (counter) {
+      counter.textContent = `${total} / 300–600`;
+      counter.className = total >= 300 && total <= 600 ? 'count-ok' : 'count-bad';
+    }
+    return total;
+  }
 
-  const validateFile = (file, kind) => {
-    if (!file || !file.size) return '檔案不存在或為空檔。';
-    if (Array.from(file.name || '').length > 255) return '檔名過長，請縮短至 255 個字元以內。';
-    const ext = extension(file.name);
-    if (kind === 'video' && (!['mp4', 'mov'].includes(ext) || !['video/mp4', 'video/quicktime'].includes(file.type))) return '影片僅支援 MP4/QuickTime（.mp4/.mov）；瀏覽器回報的 MIME 必須為 video/mp4 或 video/quicktime。前端不驗證 codec。';
-    if (kind === 'photo' && (!['jpg', 'jpeg', 'png'].includes(ext) || !['image/jpeg', 'image/png'].includes(file.type))) return '照片僅支援 JPEG/PNG（.jpg/.jpeg/.png），不支援 HEIC/HEIF。';
-    const limit = kind === 'video' ? MAX_VIDEO : MAX_PHOTO;
-    return file.size > limit ? `${kind === 'video' ? '影片' : '照片'}超過上限 ${kind === 'video' ? '25' : '10'} MiB（目前 ${sizeMiB(file.size)}）。` : '';
-  };
-  const looksLikeHeif = async (file) => {
+  function updateRouteType() {
+    const isCustom = $('route_type').value === 'custom';
+    $('custom-route-field').hidden = !isCustom;
+    $('custom_route').required = isCustom;
+    if (!isCustom) $('custom_route').value = '';
+  }
+
+  function showStep(index, shouldScroll = true) {
+    activeStep = Math.max(0, Math.min(index, steps.length - 1));
+    steps.forEach((step, i) => { step.hidden = i !== activeStep; });
+    document.querySelectorAll('[data-step-label]').forEach((item) => {
+      const itemStep = Number(item.dataset.stepLabel);
+      item.classList.toggle('active', itemStep === activeStep);
+      item.classList.toggle('done', itemStep < activeStep);
+    });
+    $('step-title').textContent = titles[activeStep];
+    $('progress-fill').style.width = `${((activeStep + 1) / steps.length) * 100}%`;
+    document.querySelector('.progress-track').setAttribute('aria-valuenow', String(activeStep + 1));
+    $('back-step').hidden = activeStep === 0;
+    $('next-step').hidden = activeStep === steps.length - 1;
+    $('finish-check').hidden = activeStep !== steps.length - 1;
+    $('next-step').textContent = activeStep === 0 ? '下一步：旅程與故事' : activeStep === 1 ? '下一步：作品檔案' : '下一步：授權與預覽';
+    if (activeStep === 3) renderReview();
+    if (shouldScroll) $('apply').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function getSocialUrls() {
+    return value('social_links').split(/[\n,]/).map((part) => part.trim()).filter(Boolean);
+  }
+
+  function isHttpsUrl(raw) {
+    try { return new URL(raw).protocol === 'https:'; } catch (_) { return false; }
+  }
+
+  function reportFirstInvalid(stepIndex) {
+    const candidates = Array.from(steps[stepIndex].querySelectorAll('input,textarea,select'))
+      .filter((element) => !element.disabled && !element.hidden && element.type !== 'file');
+    for (const element of candidates) {
+      if (!element.checkValidity()) {
+        element.reportValidity();
+        element.focus();
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function fileExtension(file) {
+    const match = String(file?.name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+    return match ? match[1] : '';
+  }
+
+  async function looksLikeHeif(file) {
     try {
       const bytes = new Uint8Array(await file.slice(0, 64).arrayBuffer());
       if (bytes.length < 12 || String.fromCharCode(...bytes.slice(4, 8)) !== 'ftyp') return false;
       const brands = [String.fromCharCode(...bytes.slice(8, 12))];
-      for (let i = 16; i + 4 <= bytes.length; i += 4) brands.push(String.fromCharCode(...bytes.slice(i, i + 4)));
+      for (let offset = 16; offset + 4 <= bytes.length; offset += 4) brands.push(String.fromCharCode(...bytes.slice(offset, offset + 4)));
       return brands.some((brand) => heifBrands.has(brand.toLowerCase()));
     } catch (_) { return false; }
-  };
-  const validHttpsUrls = (raw) => raw.split(/\n|,/).map((s) => s.trim()).filter(Boolean);
-  const validDate = (raw) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false; const parsed = new Date(`${raw}T00:00:00Z`); return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === raw; };
+  }
 
-  const submit = async (event) => {
-    event.preventDefault();
-    if (terminalSubmission) { setStatus('submit-status', '這筆申請已進入處理，不會重複提交；請依畫面提示聯絡管理員。', 'warn'); return; }
-    if (!session?.user || String(session.user.email || '').toLowerCase() !== ALLOWED_EMAIL) { setStatus('submit-status', '請先使用指定 Google 測試帳號登入。', 'warn'); return; }
-    const submitButton = form.querySelector('button[type=submit]');
-    const video = $('video').files[0]; const photos = Array.from($('photos').files || []); const routeValues = Array.from(form.querySelectorAll('input[name=routes]:checked')).map((el) => el.value); const total = updateMotivationCount();
-    const socialLinks = validHttpsUrls(value('social_links'));
-    if (!form.checkValidity()) { form.reportValidity(); setStatus('submit-status', '請完成所有必要欄位與四項分開的權利／安全確認。', 'warn'); return; }
-    if (routeValues.length < 1 || routeValues.length > 3 || routeValues.some((route) => !officialThemes.includes(route))) { setStatus('submit-status', '請選擇 1–3 個官方主題：景觀、生態、科技、美食、原民或太極。', 'warn'); return; }
-    if (total < 300 || total > 600) { setStatus('submit-status', '夢想、最想完成的事、選路原因三欄合計需為 300–600 個 Unicode codepoints。', 'warn'); return; }
-    if (!value('story_plan') || !value('sharing_plan')) { setStatus('submit-status', '請完整填寫故事／作品規劃與分享方式。', 'warn'); return; }
-    if (socialLinks.length > 5 || socialLinks.some((url) => { try { return new URL(url).protocol !== 'https:'; } catch (_) { return true; } })) { setStatus('submit-status', '社群連結最多 5 個，且每個都必須是有效 HTTPS URL。', 'warn'); return; }
-    if (value('portfolio_url')) { try { if (new URL(value('portfolio_url')).protocol !== 'https:') throw new Error(); } catch (_) { setStatus('submit-status', '作品集連結必須是有效 HTTPS URL。', 'warn'); return; } }
-    if (!validDate($('schedule_start').value) || !validDate($('schedule_end').value) || $('schedule_end').value < $('schedule_start').value) { setStatus('submit-status', '請填寫有效日期，且結束日期不可早於出發日期。', 'warn'); return; }
-    if (!video || photos.length < 3 || photos.length > 5) { setStatus('submit-status', '請上傳 1 支影片與 3–5 張照片。', 'warn'); return; }
-    const videoError = validateFile(video, 'video'); const photoError = photos.map((f) => validateFile(f, 'photo')).find(Boolean);
-    if (videoError || photoError) { setStatus('submit-status', videoError || photoError, 'warn'); return; }
-    if (value('video_caption').length > 300 || value('video_location').length > 180 || photos.some((_, i) => !value(`caption_${i}`) || !value(`location_${i}`))) { setStatus('submit-status', '請為影片與每張照片填寫說明和拍攝地點。', 'warn'); return; }
-    if (await looksLikeHeif(video) || await Promise.all(photos.map(looksLikeHeif)).then((checks) => checks.some(Boolean))) { setStatus('submit-status', '偵測到 HEIC/HEIF 影像內容，請先轉成 JPEG 或 PNG 再上傳。', 'warn'); return; }
+  function createCaptionField(file, index, kind) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'field';
+    const id = `${kind}-${index}`;
+    const label = document.createElement('label');
+    label.htmlFor = id;
+    label.textContent = kind === 'photo-caption' ? '照片說明（必填）' : '拍攝地點（必填）';
+    const input = document.createElement(kind === 'photo-caption' ? 'textarea' : 'input');
+    input.id = id;
+    input.name = kind === 'photo-caption' ? `photo_caption_${index}` : `photo_location_${index}`;
+    input.maxLength = kind === 'photo-caption' ? 500 : 180;
+    input.required = true;
+    if (kind === 'photo-caption') {
+      input.rows = 2;
+      input.placeholder = '這張照片記錄了什麼？';
+    } else {
+      input.placeholder = '例如：台東縣池上鄉';
+    }
+    wrapper.append(label, input);
+    return wrapper;
+  }
 
-    const files = [{ file: video, kind: 'video', caption: value('video_caption'), location: value('video_location') }, ...photos.map((file, i) => ({ file, kind: 'photo', caption: value(`caption_${i}`), location: value(`location_${i}`) }))];
-    const selectedBytes = files.reduce((sum, item) => sum + item.file.size, 0);
-    setStatus('submit-status', '正在確認全專案剩餘儲存配額…');
-    const quota = await refreshQuota();
-    if (!quota) { setStatus('submit-status', '無法確認全專案儲存配額，尚未建立申請或上傳檔案；請稍後再試。', 'error'); return; }
-    if (selectedBytes > quota.remaining || selectedBytes > MAX_PROJECT) { setStatus('submit-status', `本次選取 ${sizeMiB(selectedBytes)}，超過目前剩餘 ${sizeMiB(quota.remaining)}；尚未建立申請或上傳檔案。`, 'warn'); return; }
+  function renderPhotoFields(files) {
+    const container = $('photo-meta');
+    container.replaceChildren();
+    files.forEach((file, index) => {
+      const row = document.createElement('div');
+      row.className = 'photo-row';
+      const name = document.createElement('div');
+      name.className = 'photo-label';
+      name.textContent = `${index + 1}. ${file.name} · ${sizeMiB(file.size)}`;
+      row.append(name, createCaptionField(file, index, 'photo-caption'), createCaptionField(file, index, 'photo-location'));
+      container.append(row);
+    });
+  }
 
-    terminalSubmission = true; disableForm(true); if (submitButton) submitButton.disabled = true; setStatus('submit-status', '正在建立私有申請…');
-    const motivationBody = `夢想：${value('dream')}\n最想完成的事：${value('most_want')}\n選擇路線原因：${value('route_reason')}`;
-    const payload = { owner_id: session.user.id, type: 'creator', title: value('title'), body: motivationBody, display_name: value('display_name'), route_theme: routeValues[0], travel_mode: value('travel_mode'), consent_public: $('publication_scope').value === 'approved', contact_email: value('contact_email'), portfolio_url: value('portfolio_url') || null, social_links: socialLinks, routes: routeValues, route_type: $('route_type').value, custom_route: $('route_type').value === 'custom' ? value('custom_route') : null, schedule_start: $('schedule_start').value, schedule_end: $('schedule_end').value, sponsor_requested: $('sponsor_requested').checked, dream: value('dream'), most_want: value('most_want'), route_reason: value('route_reason'), story_plan: value('story_plan'), sharing_plan: value('sharing_plan'), consent_originality: form.elements.consent_originality.checked, consent_rights: form.elements.consent_rights.checked, consent_safety: form.elements.consent_safety.checked, consent_privacy: form.elements.consent_privacy.checked, publication_scope: $('publication_scope').value };
-    try {
-      const created = await client.from('submissions').insert(payload).select('id').single();
-      if (created.error || !created.data?.id) { disableForm(false); terminalSubmission = false; setStatus('submit-status', '申請建立失敗，尚未上傳檔案；請稍後再試。', 'error'); return; }
-      const submissionId = created.data.id;
-      for (let i = 0; i < files.length; i += 1) {
-        const item = files[i]; const path = `${session.user.id}/${submissionId}/${safeName(item.file.name)}`; setStatus('submit-status', `正在上傳作品 ${i + 1}/${files.length}…`);
-        const upload = await client.storage.from('evidence').upload(path, item.file, { upsert: false, contentType: item.file.type });
-        if (upload.error) { setStatus('submit-status', `申請已建立，但第 ${i + 1} 個作品上傳失敗；未宣稱全部成功。請勿重複提交，請聯絡管理員。`, 'error'); return; }
-        const meta = await client.from('evidence').insert({ submission_id: submissionId, owner_id: session.user.id, storage_path: path, filename: item.file.name, mime_type: item.file.type, size_bytes: item.file.size, media_kind: item.kind, caption: item.caption, location: item.location });
-        if (meta.error) { setStatus('submit-status', `第 ${i + 1} 個作品已存入私有儲存，但 evidence 記錄失敗；私有孤兒檔案可能需要管理員清理。請勿重複提交。`, 'error'); return; }
+  function selectedFiles() {
+    const video = videoInput.files?.[0] || null;
+    const photos = Array.from(photoInput.files || []);
+    return { video, photos, all: [...(video ? [video] : []), ...photos] };
+  }
+
+  async function validateFileSet() {
+    const { video, photos, all } = selectedFiles();
+    const errors = [];
+    if (!video) errors.push('請選擇 1 支影片。');
+    if (photos.length < 3 || photos.length > 5) errors.push('請選擇 3–5 張照片。');
+
+    if (video) {
+      const extension = fileExtension(video);
+      const mime = String(video.type || '').toLowerCase();
+      if (!['mp4', 'mov'].includes(extension)) errors.push(`影片格式不符：${video.name}。請使用 MP4 或 MOV。`);
+      if (mime && !['video/mp4', 'video/quicktime'].includes(mime)) errors.push(`瀏覽器判定影片類型不符：${video.name}。`);
+      if (!video.size) errors.push(`影片為空檔：${video.name}。`);
+      if (video.size > maxVideoBytes) errors.push(`影片超過 25 MiB：${video.name}（${sizeMiB(video.size)}）。`);
+    }
+
+    photos.forEach((photo) => {
+      const extension = fileExtension(photo);
+      const mime = String(photo.type || '').toLowerCase();
+      if (!['jpg', 'jpeg', 'png'].includes(extension)) errors.push(`照片格式不符：${photo.name}。請使用 JPG/JPEG 或 PNG。`);
+      if (mime && !['image/jpeg', 'image/png'].includes(mime)) errors.push(`瀏覽器判定照片類型不符：${photo.name}。`);
+      if (!photo.size) errors.push(`照片為空檔：${photo.name}。`);
+      if (photo.size > maxPhotoBytes) errors.push(`照片超過 10 MiB：${photo.name}（${sizeMiB(photo.size)}）。`);
+    });
+
+    const selectedBytes = all.reduce((sum, file) => sum + file.size, 0);
+    const heifFile = all.find((file) => ['heic', 'heif'].includes(fileExtension(file)));
+    if (heifFile) errors.push(`不支援 HEIC/HEIF：${heifFile.name}。請先轉成 JPG 或 PNG。`);
+    if (!errors.length) {
+      for (const file of all) {
+        if (await looksLikeHeif(file)) {
+          errors.push(`檔案內容看起來是 HEIC/HEIF：${file.name}。請先轉成 JPG 或 PNG。`);
+          break;
+        }
       }
-      setStatus('submit-status', '作品已全部上傳，正在送出人工審核佇列…');
-      const finalized = await client.rpc('finalize_creator_submission', { p_id: submissionId });
-      if (finalized.error) { setStatus('submit-status', '作品與 evidence 已完整記錄，但 finalize 審核狀態失敗；請勿重複提交，請聯絡管理員處理。', 'error'); return; }
-      setStatus('submit-status', '申請已完成收件；資料與檔案保持私有、待人工審核，不會自動公開。', 'success');
-      await refreshQuota();
-    } catch (_) { setStatus('submit-status', '提交過程發生網路或服務錯誤；狀態可能已部分建立，請勿重複提交並聯絡管理員。', 'error'); }
-  };
+    }
+    return { errors, selectedBytes, video, photos };
+  }
 
-  $('login-button')?.addEventListener('click', login); $('logout-button')?.addEventListener('click', logout); form?.addEventListener('submit', submit); updateMotivationCount();
-  client.auth.getSession().then(({ data, error }) => { if (error) setStatus('auth-status', '無法確認登入狀態，請重新整理後再試。', 'error'); else updateAuth(data.session); }).catch(() => setStatus('auth-status', '無法確認登入狀態，請重新整理後再試。', 'error'));
-  client.auth.onAuthStateChange((_event, next) => updateAuth(next));
+  async function updateFileStatus() {
+    const { video, photos, all } = selectedFiles();
+    renderPhotoFields(photos);
+    $('photo-count').textContent = photos.length ? `已選擇 ${photos.length} 張照片；每張都要補上說明和拍攝地點。` : '尚未選擇照片';
+    const summary = all.length ? `已選 ${all.length} 個檔案，合計 ${sizeMiB(all.reduce((sum, file) => sum + file.size, 0))}。檔案只留在此頁面記憶體中。` : '';
+    if (!video && !photos.length) {
+      setStatus('file-status', '選擇檔案後會在此顯示本機檢查結果。', '');
+      return;
+    }
+    const result = await validateFileSet();
+    if (result.errors.length) setStatus('file-status', `${summary} ${result.errors.join(' ')}`, 'warn');
+    else setStatus('file-status', `${summary} 格式、數量與大小初步符合設定。這不是上傳或收件完成通知。`, 'success');
+  }
+
+  function addReviewSection(parent, title, rows) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = title;
+    details.append(summary);
+    const list = document.createElement('dl');
+    rows.forEach(([labelText, valueText]) => {
+      const term = document.createElement('dt');
+      term.textContent = labelText;
+      const definition = document.createElement('dd');
+      definition.textContent = valueText || '（未填寫）';
+      list.append(term, definition);
+    });
+    details.append(list);
+    parent.append(details);
+  }
+
+  function renderReview() {
+    const summary = $('review-summary');
+    summary.replaceChildren();
+    const routes = selectedRoutes().map((route) => routeNames[route] || route).join('、');
+    const mode = travelNames[value('travel_mode')] || '（未選擇）';
+    addReviewSection(summary, '基本資料與路線', [
+      ['作品／企劃標題', value('title')], ['暱稱', value('display_name')], ['聯絡 Email', value('contact_email')],
+      ['作品集', value('portfolio_url')], ['社群連結', getSocialUrls().join('\n')],
+      ['路線類型', $('route_type').selectedOptions[0]?.textContent || '（未選擇）'],
+      ['路線偏好', routes], ['自訂路線', value('custom_route')], ['移動方式', mode],
+      ['日期', `${$('schedule_start').value || '未填'} 至 ${$('schedule_end').value || '未填'}`],
+      ['裝備贊助意願', $('sponsor_requested').checked ? '有意願（不代表提供或媒合承諾）' : '未勾選']
+    ]);
+    addReviewSection(summary, '環島夢想與故事構想', [
+      ['環島夢想', value('dream')], ['最想完成的事', value('most_want')], ['感興趣的路線／地點／體驗', value('route_interest')],
+      ['選路原因', value('route_reason')], ['想記錄的故事', value('story_plan')], ['觀眾分享計畫', value('sharing_plan')]
+    ]);
+    const { video, photos } = selectedFiles();
+    const fileRows = [
+      ['影片', video ? `${video.name}（${sizeMiB(video.size)}）` : '尚未選擇'],
+      ['影片說明', value('video_caption')], ['影片拍攝地點', value('video_location')]
+    ];
+    photos.forEach((photo, index) => {
+      fileRows.push([`照片 ${index + 1}`, `${photo.name}（${sizeMiB(photo.size)}）`]);
+      fileRows.push([`照片 ${index + 1} 說明`, value(`photo-caption-${index}`)]);
+      fileRows.push([`照片 ${index + 1} 地點`, value(`photo-location-${index}`)]);
+    });
+    addReviewSection(summary, '作品檔案與說明', fileRows);
+    addReviewSection(summary, '出版意願與分開確認', [
+      ['出版範圍意願', $('publication_scope').selectedOptions[0]?.textContent || '（未選擇）'],
+      ['原創性', $('consent_originality').checked ? '已勾選' : '尚未勾選'],
+      ['素材權利', $('consent_rights').checked ? '已勾選' : '尚未勾選'],
+      ['安全', $('consent_safety').checked ? '已勾選' : '尚未勾選'],
+      ['隱私', $('consent_privacy').checked ? '已勾選' : '尚未勾選']
+    ]);
+  }
+
+  function stepZeroChecks() {
+    if (!reportFirstInvalid(0)) return false;
+    const routes = selectedRoutes();
+    if (routes.length < 1 || routes.length > 3) {
+      setStatus('route-status', '請選擇 1–3 個路線偏好。', 'warn');
+      showStep(0);
+      const firstRoute = form.querySelector('input[name="routes"]');
+      firstRoute?.focus();
+      return false;
+    }
+    setStatus('route-status', '', '');
+    if (value('portfolio_url') && !isHttpsUrl(value('portfolio_url'))) {
+      $('portfolio_url').setCustomValidity('作品集網址需使用 HTTPS。');
+      $('portfolio_url').reportValidity();
+      $('portfolio_url').focus();
+      $('portfolio_url').setCustomValidity('');
+      return false;
+    }
+    const social = getSocialUrls();
+    if (social.length > 5 || social.some((url) => !isHttpsUrl(url))) {
+      $('social_links').setCustomValidity('社群連結最多 5 個，且每個連結都需為有效 HTTPS 網址。');
+      $('social_links').reportValidity();
+      $('social_links').focus();
+      $('social_links').setCustomValidity('');
+      return false;
+    }
+    if ($('schedule_end').value < $('schedule_start').value) {
+      $('schedule_end').setCustomValidity('結束日期不可早於出發日期。');
+      $('schedule_end').reportValidity();
+      $('schedule_end').focus();
+      $('schedule_end').setCustomValidity('');
+      return false;
+    }
+    return true;
+  }
+
+  function stepOneChecks() {
+    if (!reportFirstInvalid(1)) return false;
+    const total = updateMotivationCount();
+    if (total < 300 || total > 600) {
+      $('dream').focus();
+      setStatus('motivation-status', `「環島夢想、最想完成的事、選路原因」三欄目前共 ${total} 字元；請調整到 300–600 字元，再繼續。`, 'warn');
+      return false;
+    }
+    setStatus('motivation-status', '', '');
+    return true;
+  }
+
+  async function stepTwoChecks() {
+    if (!reportFirstInvalid(2)) return false;
+    const result = await validateFileSet();
+    if (result.errors.length) {
+      setStatus('file-status', result.errors.join(' '), 'warn');
+      return false;
+    }
+    setStatus('file-status', `檔案格式與大小符合本機檢查（${sizeMiB(result.selectedBytes)}）。尚未上傳或送出。`, 'success');
+    return true;
+  }
+
+  function stepThreeChecks() {
+    if (!reportFirstInvalid(3)) return false;
+    return true;
+  }
+
+  async function validateStep(index) {
+    if (index === 0) return stepZeroChecks();
+    if (index === 1) return stepOneChecks();
+    if (index === 2) return stepTwoChecks();
+    return stepThreeChecks();
+  }
+
+  function collectDraft() {
+    const draft = { version: 1, savedAt: new Date().toISOString(), values: {} };
+    form.querySelectorAll('input[name],textarea[name],select[name]').forEach((element) => {
+      if (element.type === 'file' || /^photo_(caption|location)_\d+$/.test(element.name)) return;
+      if (element.type === 'checkbox') {
+        if (element.name === 'routes') {
+          if (!Array.isArray(draft.values.routes)) draft.values.routes = [];
+          if (element.checked) draft.values.routes.push(element.value);
+        } else {
+          draft.values[element.name] = element.checked;
+        }
+      } else {
+        draft.values[element.name] = element.value;
+      }
+    });
+    return draft;
+  }
+
+  function saveDraft() {
+    try {
+      localStorage.setItem(draftKey, JSON.stringify(collectDraft()));
+      const time = new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+      $('draft-status').textContent = `草稿已存在此瀏覽器 · ${time}`;
+      return true;
+    } catch (_) {
+      $('draft-status').textContent = '此瀏覽器無法保存本機草稿';
+      return false;
+    }
+  }
+
+  function scheduleDraftSave() {
+    window.clearTimeout(draftTimer);
+    draftTimer = window.setTimeout(saveDraft, 250);
+  }
+
+  function restoreDraft() {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      if (!draft || draft.version !== 1 || !draft.values) return;
+      form.querySelectorAll('input[name],textarea[name],select[name]').forEach((element) => {
+        if (element.type === 'file' || /^photo_(caption|location)_\d+$/.test(element.name)) return;
+        if (element.type === 'checkbox') {
+          if (element.name === 'routes') element.checked = Array.isArray(draft.values.routes) && draft.values.routes.includes(element.value);
+          else element.checked = Boolean(draft.values[element.name]);
+        } else if (Object.prototype.hasOwnProperty.call(draft.values, element.name)) {
+          element.value = draft.values[element.name];
+        }
+      });
+      $('draft-status').textContent = `已從此瀏覽器還原草稿 · ${new Date(draft.savedAt).toLocaleString('zh-TW')}`;
+    } catch (_) {
+      $('draft-status').textContent = '讀取本機草稿失敗；仍可繼續填寫';
+    }
+  }
+
+  function clearDraft() {
+    if (!window.confirm('清除這台裝置上的文字草稿並重設表單？此動作不會影響任何伺服器資料。')) return;
+    window.clearTimeout(draftTimer);
+    try { localStorage.removeItem(draftKey); } catch (_) { /* local draft may be unavailable */ }
+    form.reset();
+    $('photo-meta').replaceChildren();
+    $('photo-count').textContent = '尚未選擇照片';
+    setStatus('file-status', '選擇檔案後會在此顯示本機檢查結果。', '');
+    setStatus('route-status', '', '');
+    setStatus('motivation-status', '', '');
+    setStatus('final-status', '', '');
+    $('draft-status').textContent = '草稿已清除；資料沒有送到伺服器';
+    updateRouteType();
+    updateMotivationCount();
+    showStep(0);
+  }
+
+  $('route_type').addEventListener('change', () => { updateRouteType(); scheduleDraftSave(); });
+  form.addEventListener('input', (event) => {
+    if (['dream', 'most_want', 'route_reason'].includes(event.target.id)) {
+      const total = updateMotivationCount();
+      if (total < 300 || total > 600) setStatus('motivation-status', `目前共 ${total} 字元；三欄合計需為 300–600 字元。`, 'warn');
+      else setStatus('motivation-status', '', '');
+    }
+    if (event.target.name === 'routes') {
+      if (selectedRoutes().length > 3) {
+        event.target.checked = false;
+        setStatus('route-status', '路線偏好最多選 3 個。', 'warn');
+      } else if (selectedRoutes().length > 0) {
+        setStatus('route-status', '', '');
+      }
+    }
+    scheduleDraftSave();
+  });
+  form.addEventListener('change', (event) => {
+    if (event.target === videoInput || event.target === photoInput) void updateFileStatus();
+    if (event.target.name === 'routes' && selectedRoutes().length > 3) {
+      event.target.checked = false;
+      setStatus('route-status', '路線偏好最多選 3 個。', 'warn');
+    }
+    scheduleDraftSave();
+    if (activeStep === 3) renderReview();
+  });
+  form.addEventListener('submit', (event) => event.preventDefault());
+
+  $('back-step').addEventListener('click', () => showStep(activeStep - 1));
+  $('next-step').addEventListener('click', async () => {
+    $('final-status').hidden = true;
+    if (await validateStep(activeStep)) showStep(activeStep + 1);
+  });
+  $('save-draft').addEventListener('click', () => {
+    const saved = saveDraft();
+    setStatus('final-status', saved ? '文字與選項已儲存在這台裝置的瀏覽器；沒有上傳或傳送。所選檔案與照片說明不會保存。' : '瀏覽器未能保存草稿；請複製文字到自己的安全位置。資料沒有傳送。', saved ? 'success' : 'warn');
+  });
+  $('clear-draft').addEventListener('click', clearDraft);
+  $('refresh-review').addEventListener('click', renderReview);
+  $('finish-check').addEventListener('click', async () => {
+    setStatus('final-status', '', '');
+    for (let index = 0; index < steps.length; index += 1) {
+      showStep(index, false);
+      if (!(await validateStep(index))) {
+        if (index === 3) setStatus('final-status', '請確認出版意願與四項分開的權利／安全確認。', 'warn');
+        return;
+      }
+    }
+    showStep(3, false);
+    renderReview();
+    setStatus('final-status', '本機檢查通過。這份預覽仍只在你的瀏覽器中，沒有建立申請、上傳檔案、寄送 Email 或傳送任何資料；正式收件功能尚未接通。', 'success');
+    saveDraft();
+  });
+
+  restoreDraft();
+  updateRouteType();
+  updateMotivationCount();
+  showStep(0, false);
 })();
